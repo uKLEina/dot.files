@@ -449,6 +449,12 @@ consult-jq は :vc (git経由) でインストールされるためこのリス�
   (("C-q" . winner-dwim)
    ("C-l C-q" . quoted-insert)))
 
+(use-package auth-source
+  :custom
+  ;; 認証情報は GNOME Keyring（1Password からの写し）から読む。
+  ;; 初期値のままだと、保存するときに平文の ~/.authinfo を作るため
+  (auth-sources '("secrets:login")))
+
 (use-package cperl-mode
   :mode (("\\.\\(p\\([lm]\\)\\)\\'" . cperl-mode))
   :init
@@ -1864,9 +1870,7 @@ For visual-char ('v') or visual-block ('C-v'), places cursors at the column."
 (use-package forge
   :ensure t
   :pin melpa-stable
-  :after magit
-  :config
-  (setopt auth-sources '("secrets:login")))
+  :after magit)
 
 (use-package rainbow-delimiters
   :ensure t
