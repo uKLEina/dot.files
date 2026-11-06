@@ -351,56 +351,36 @@ consult-jq は :vc (git経由) でインストールされるためこのリス�
       (call-process "wmctrl" nil nil nil "-i" "-R"
                     (frame-parameter (or frame (selected-frame)) 'outer-window-id)))
     (advice-add 'raise-frame :after #'raise-frame-with-wmctrl))
-  ;; Claude Code からの編集は、別フレームを作らずメインのフレームに出す。
-  ;; pgtk/Wayland ではアプリからフレームの位置を決められず、最小化を解くこともできない。
-  ;; そこでメインのフレームを一度隠して出し直して前に出し、最大化して見た目の位置をそろえる。
-  (defun my/claude-code-remap-frame (frame)
-    "Bring FRAME to the front by unmapping and remapping it, maximized."
-    (make-frame-invisible frame t)
-    ;; 最大化は隠している間に指定し、出したときに最大化された状態で現れるようにする
-    (set-frame-parameter frame 'fullscreen nil)
-    (set-frame-parameter frame 'fullscreen 'maximized)
-    (make-frame-visible frame))
+  ;; Claude Code からの編集は、Claude Code が動いている端末の中に開く
+  ;; （bin/emacsclient-claude が -t を付ける）。pgtk/Wayland では GUI のフレームの
+  ;; 位置もフォーカスもアプリから決められないため。
   (defvar my/claude-code-pending nil
     "Non-nil when next emacsclient session is from Claude Code.")
-  (defvar my/claude-code-window-configuration nil
-    "Claude Code のバッファを出す前の、メインのフレームの窓の分け方。
-編集を終えたらこれに戻す。nil でなければ Claude Code の編集中。")
   (defun my/claude-code-server-setup ()
-    "Show the Claude Code buffer full-frame in the main frame; enable Evil + SKK."
+    "Start the Claude Code buffer in Evil insert state with SKK."
     (when my/claude-code-pending
       (setq my/claude-code-pending nil)
-      (let ((buf (current-buffer)))
-        ;; server が切り替える前の状態を保存してから、全面に出す
-        (switch-to-prev-buffer)
-        (setq my/claude-code-window-configuration (current-window-configuration))
-        (switch-to-buffer buf)
-        (delete-other-windows)
-        (my/claude-code-remap-frame (selected-frame))
-        (select-frame-set-input-focus (selected-frame)))
       (goto-char (point-max))
       (evil-insert-state)
       (skk-mode 1)))
-  (defun my/claude-code-restore-and-iconify (config)
-    "Restore window configuration CONFIG and iconify its frame."
-    (when (frame-live-p (window-configuration-frame config))
-      (set-window-configuration config)
-      (iconify-frame (window-configuration-frame config))))
+  (defvar-local my/server-buffer-in-tty nil
+    "Non-nil if this server buffer was opened in a terminal frame.")
+  (defun my/server-remember-tty ()
+    "Remember whether the current server buffer was opened in a terminal frame."
+    (setq my/server-buffer-in-tty (not (display-graphic-p))))
   (defun iconify-emacs-when-server-is-done ()
     (cond
      (server-clients)
-     (my/claude-code-window-configuration
-      (let ((config my/claude-code-window-configuration))
-        (setq my/claude-code-window-configuration nil)
-        ;; server-done-hook のあとで server がバッファを切り替えるので、
-        ;; 窓の分け方はその処理が終わってから戻す
-        (run-at-time 0 nil #'my/claude-code-restore-and-iconify config)))
+     ;; 端末のフレームは閉じれば消える。このフックが走る時点で端末のフレームは
+     ;; もう無く、選ばれているのは GUI のフレームなので、最小化しない
+     (my/server-buffer-in-tty)
      (t (iconify-frame))))
   (defun my/server-visit-setup-keybindings ()
     "Setup C-c C-c to save and finish in emacsclient buffers."
     (local-set-key (kbd "C-c C-c") #'my/server-edit-save-and-done))
   (add-hook 'server-switch-hook #'raise-frame)
   (add-hook 'server-switch-hook #'my/claude-code-server-setup)
+  (add-hook 'server-switch-hook #'my/server-remember-tty)
   (add-hook 'server-visit-hook #'my/server-visit-setup-keybindings)
   (add-hook 'server-done-hook #'iconify-emacs-when-server-is-done)
   :hook (emacs-startup . server-start))
@@ -1821,7 +1801,71 @@ For visual-char ('v') or visual-block ('C-v'), places cursors at the column."
       (skk-isearch-mode-cleanup)))
 
   (add-hook 'isearch-mode-hook #'skk-isearch-setup-maybe)
-  (add-hook 'isearch-mode-end-hook #'skk-isearch-cleanup-maybe))
+  (add-hook 'isearch-mode-end-hook #'skk-isearch-cleanup-maybe)
+
+  ;; SKK のフェイスの端末用の定義は 8 色の端末向けの原色で、フルカラーの端末では
+  ;; 派手すぎる。端末用の定義を抜き、端末でも GUI と同じ定義を使わせる。
+  (defun my/face-spec-clause-tty-p (clause)
+    "Non-nil if the defface spec CLAUSE applies only to terminal frames."
+    (let ((display (car clause)))
+      (and (consp display)
+           (memq 'tty (cdr (assq 'type display))))))
+  (defun my/skk-drop-tty-face-specs ()
+    "Remove the terminal-only clauses from the default specs of SKK faces."
+    (mapatoms
+     (lambda (face)
+       (when (and (facep face) (string-prefix-p "skk-" (symbol-name face)))
+         (let* ((spec (get face 'face-defface-spec))
+                (kept (seq-remove #'my/face-spec-clause-tty-p spec)))
+           (unless (equal spec kept)
+             (face-spec-set face kept 'face-defface-spec)))))))
+  (my/skk-drop-tty-face-specs))
+
+;; 端末のフレームでは、カーソルを端末が描くので、Emacs の中でカーソルの形や色を
+;; 変えても見えない。Evil のステート（`cursor-type'）から形を、SKK の入力モードから
+;; 色を決めて、エスケープシーケンス（DECSCUSR・OSC 12）で端末に送る。
+(defun my/tty-cursor-shape-code (type)
+  "Return the DECSCUSR parameter for cursor TYPE."
+  (let ((steady (pcase (if (consp type) (car type) type)
+                  ('bar 6)
+                  ('hbar 4)
+                  (_ 2))))
+    ;; DECSCUSR は奇数が点滅、偶数が点滅なし
+    (if blink-cursor-mode (1- steady) steady)))
+
+(defun my/tty-cursor-color ()
+  "Return the cursor color for the current SKK input mode as #rrggbb, or nil."
+  (when (and (bound-and-true-p skk-mode)
+             (fboundp 'skk-cursor-current-color))
+    (let ((rgb (tty-color-standard-values (skk-cursor-current-color))))
+      (when rgb
+        (apply #'format "#%02x%02x%02x"
+               (mapcar (lambda (v) (/ v 256)) rgb))))))
+
+(defun my/tty-cursor-update ()
+  "Send the cursor shape and color to the terminal of the selected frame.
+Send only when they changed since the last time, to keep the terminal quiet."
+  (unless (display-graphic-p)
+    (let* ((terminal (frame-terminal))
+           (state (cons (my/tty-cursor-shape-code cursor-type)
+                        (my/tty-cursor-color))))
+      (unless (equal state (terminal-parameter terminal 'my/tty-cursor))
+        (set-terminal-parameter terminal 'my/tty-cursor state)
+        (send-string-to-terminal
+         (concat (format "\e[%d q" (car state))
+                 ;; SKK を使っていないときは、端末のデフォルトの色に戻す（OSC 112）
+                 (if (cdr state) (format "\e]12;%s\a" (cdr state)) "\e]112\a"))
+         terminal)))))
+
+(defun my/tty-cursor-reset (frame)
+  "Reset the cursor of FRAME's terminal to the terminal's defaults.
+Without this, the shell gets back the cursor Emacs set last."
+  (unless (display-graphic-p frame)
+    (send-string-to-terminal "\e[0 q\e]112\a" (frame-terminal frame))))
+
+(add-hook 'post-command-hook #'my/tty-cursor-update)
+(add-hook 'server-switch-hook #'my/tty-cursor-update 90)
+(add-hook 'delete-frame-functions #'my/tty-cursor-reset)
 
 (use-package skk-hint
   :after skk

@@ -1,3 +1,4 @@
 #!/bin/bash
+# Claude Codeの編集用。Claude Codeが動いている端末の中に、Emacsのフレームを開く。
 emacsclient --eval "(setq my/claude-code-pending t)" >/dev/null 2>&1
-exec emacsclient --quiet "$@"
+exec emacsclient --quiet -t "$@"
