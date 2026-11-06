@@ -1866,7 +1866,7 @@ For visual-char ('v') or visual-block ('C-v'), places cursors at the column."
   :pin melpa-stable
   :after magit
   :config
-  (setopt auth-sources '("~/.authinfo")))
+  (setopt auth-sources '("secrets:login")))
 
 (use-package rainbow-delimiters
   :ensure t
