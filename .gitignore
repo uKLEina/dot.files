@@ -36,6 +36,7 @@ ghq
 mvn
 tectonic
 xelatex
+wfocus.exe
 !/linux_setup.sh
 !/.Xdefaults
 !/.Xresources
@@ -51,6 +52,7 @@ xelatex
 /.local/share/*
 !/.local/share/dbus-1/
 !/launch-emacs.vbs
+!/windows/
 
 ## emacs
 !/.emacs.d/
