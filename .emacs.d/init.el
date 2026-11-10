@@ -552,6 +552,14 @@ Claude Code が書いた :ID: も :BLOCKED_BY: のリンク先として見つか
     (concat (my/org-agenda-pad (org-entry-get nil "WAITED_BY") 14) " "
             (my/org-agenda-pad (and deadline (format-time-string "%m/%d" (org-time-string-to-time deadline))) 5))))
 
+(defun my/org-agenda-skip-archived ()
+  "agenda の skip 関数。1段目の「アーカイブ」の下にあれば、その見出しの終わりまで飛ばす。
+まとまりにはキーワードを付けないので、まとまりの DEADLINE は済んでも残り、期限切れとして出続けるため。"
+  (save-excursion
+    (while (org-up-heading-safe))
+    (when (equal (org-get-heading t t t t) "アーカイブ")
+      (org-end-of-subtree t))))
+
 (defun my/dashboard-open-agenda ()
   "まとめた画面を開く。"
   (interactive)
@@ -765,8 +773,9 @@ agenda でブロックされているものを薄く出すのも、この判定�
                    (org-agenda-sorting-strategy '(deadline-up category-keep))))
        (agenda "" ((org-agenda-span 'day)
                    (org-agenda-overriding-header "今日の予定")
-                   ;; 待ちは下の「待ち」のブロックに日数つきで出るので、ここでは出さない
-                   (org-agenda-skip-function '(org-agenda-skip-entry-if 'todo '("WAIT")))))
+                   ;; 待ちは下の「待ち」のブロックに日数つきで出るので、ここでは出さない。アーカイブの下も出さない
+                   (org-agenda-skip-function '(or (my/org-agenda-skip-archived)
+                                                  (org-agenda-skip-entry-if 'todo '("WAIT"))))))
        ;; 人を待たせているものは、いちばん上の「待たせているもの」にだけ出す
        (todo "NOW" ((org-agenda-overriding-header "着手中")
                     (org-agenda-skip-function '(org-agenda-skip-entry-if 'regexp ":WAITED_BY:"))))
