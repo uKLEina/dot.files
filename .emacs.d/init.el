@@ -1453,6 +1453,19 @@ For visual-char ('v') or visual-block ('C-v'), places cursors at the column."
   ;; gitのリポジトリでなくても、これらのファイルがあるフォルダをプロジェクトの根元にする
   (project-vc-extra-root-markers '(".project" "composer.json")))
 
+(use-package eglot
+  :if my/linux-p
+  :ensure nil
+  :hook
+  (php-ts-mode . eglot-ensure)
+  :custom
+  ;; 最後のバッファを閉じたらサーバも止める
+  (eglot-autoshutdown t)
+  :config
+  ;; 組み込みのPHP向け設定（phpactorなど）より先に、php-lspを使う
+  (add-to-list 'eglot-server-programs
+               '((php-ts-mode php-mode) . ("php-lsp"))))
+
 ;; (use-package lsp-mode
 ;;   :if my/linux-p
 ;;   :ensure t
