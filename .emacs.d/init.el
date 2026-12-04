@@ -1345,7 +1345,6 @@ For visual-char ('v') or visual-block ('C-v'), places cursors at the column."
   :bind (("C-:" . my-cape-dabbrev-completion))
   :custom
   (cape-dabbrev-buffer-function #'my-cape-project-buffers)
-  (project-vc-extra-root-markers '(".project"))
   :config
   (defun my-cape-dabbrev-completion ()
     "必要な補完関数のみで補完する"
@@ -1448,6 +1447,11 @@ For visual-char ('v') or visual-block ('C-v'), places cursors at the column."
     (shell-command-to-string (format "ruff check --fix %s" (buffer-file-name)))
     (shell-command-to-string (format "ruff format %s" (buffer-file-name)))
     (revert-buffer t t t)))
+
+(use-package project
+  :custom
+  ;; gitのリポジトリでなくても、これらのファイルがあるフォルダをプロジェクトの根元にする
+  (project-vc-extra-root-markers '(".project" "composer.json")))
 
 ;; (use-package lsp-mode
 ;;   :if my/linux-p
